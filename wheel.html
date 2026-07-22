@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Колесо бонусов</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    background: radial-gradient(circle at top, #2b1055 0%, #0d0620 70%);
+    font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+    color: #fff;
+    padding: 20px 12px 40px;
+    overflow-x: hidden;
+  }
+  h1 {
+    font-size: 22px;
+    text-align: center;
+    margin: 6px 0 4px;
+    background: linear-gradient(90deg, #ffd166, #ff6b9d);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  p.subtitle {
+    text-align: center;
+    font-size: 13px;
+    opacity: 0.8;
+    margin: 0 0 18px;
+    max-width: 320px;
+  }
+  .wheel-wrap {
+    position: relative;
+    width: min(88vw, 340px);
+    height: min(88vw, 340px);
+    margin-top: 6px;
+  }
+  .pointer {
+    position: absolute;
+    top: -14px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 0;
+    height: 0;
+    border-left: 16px solid transparent;
+    border-right: 16px solid transparent;
+    border-top: 28px solid #ffd166;
+    z-index: 5;
+    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
+  }
+  canvas#wheel {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    box-shadow: 0 0 0 8px #1a0f38, 0 0 40px rgba(255, 209, 102, 0.4), 0 10px 30px rgba(0,0,0,0.5);
+    transition: transform 5.5s cubic-bezier(0.15, 0.85, 0.25, 1);
+  }
+  .hub {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 56px;
+    height: 56px;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle at 35% 30%, #fff3c4, #ffd166 60%, #e08a1e);
+    border-radius: 50%;
+    box-shadow: 0 0 0 4px #1a0f38, 0 4px 10px rgba(0,0,0,0.4);
+    z-index: 4;
+  }
+  button#spinBtn {
+    margin-top: 26px;
+    padding: 14px 42px;
+    font-size: 17px;
+    font-weight: 700;
+    color: #2b1055;
+    background: linear-gradient(90deg, #ffd166, #ffb347);
+    border: none;
+    border-radius: 40px;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(255, 179, 71, 0.5);
+    transition: transform 0.15s ease, opacity 0.2s ease;
+  }
+  button#spinBtn:active { transform: scale(0.96); }
+  button#spinBtn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .result {
+    margin-top: 22px;
+    max-width: 320px;
+    text-align: center;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 16px;
+    padding: 16px 18px;
+    display: none;
+    animation: pop 0.4s ease;
+  }
+  .result.show { display: block; }
+  .result .prize-title {
+    font-size: 17px;
+    font-weight: 700;
+    margin-bottom: 6px;
+    color: #ffd166;
+  }
+  .result .prize-cond {
+    font-size: 13px;
+    opacity: 0.85;
+  }
+  .send-btn {
+    margin-top: 14px;
+    padding: 10px 26px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+    background: linear-gradient(90deg, #ff6b9d, #ff8fab);
+    border: none;
+    border-radius: 30px;
+    cursor: pointer;
+  }
+  @keyframes pop {
+    from { transform: scale(0.85); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+  }
+</style>
+</head>
+<body>
+
+<h1>🎉 Колесо бонусов</h1>
+<p class="subtitle">Крути колесо до покупки и получи персональный бонус! Бонус действует только в день посещения.</p>
+
+<div class="wheel-wrap">
+  <div class="pointer"></div>
+  <canvas id="wheel" width="600" height="600"></canvas>
+  <div class="hub"></div>
+</div>
+
+<button id="spinBtn">Крутить 🎡</button>
+
+<div class="result" id="result">
+  <div class="prize-title" id="prizeTitle"></div>
+  <div class="prize-cond" id="prizeCond"></div>
+  <button class="send-btn" id="sendBtn">Отправить боту ✅</button>
+</div>
+
+<script>
+const tg = window.Telegram?.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+// Призы — порядок соответствует секторам колеса по часовой стрелке
+// weight — относительный шанс выпадения (больше = чаще). Сумма весов не обязана давать 100.
+const prizes = [
+  { id: 1, title: "🎁 Второе фото в печати в подарок", condition: "При покупке фотографии в рамке от 800 ₽.", color: "#ff6b9d", weight: 25 },
+  { id: 2, title: "📱 Электронная версия всех фото в подарок", condition: "При покупке от 2500 ₽.", color: "#6bd4ff", weight: 10 },
+  { id: 3, title: "🧲 Маленький магнит в подарок", condition: "При покупке от 1000 ₽.", color: "#a06bff", weight: 25 },
+  { id: 4, title: "💸 Скидка 30% на весь заказ", condition: "При покупке от 2000 ₽.", color: "#ffd166", weight: 8 },
+  { id: 5, title: "🎁 Магнит в подарок", condition: "При покупке электронной версии.", color: "#6bffb0", weight: 20 },
+  { id: 6, title: "🌳 Третья деревянная рамка в подарок", condition: "При покупке двух деревянных рамок.", color: "#ff9a6b", weight: 8 },
+  { id: 7, title: "⭐ Скидка 50% на любую рамку", condition: "При покупке двух печатных фото и электронной версии.", color: "#ff6b6b", weight: 4 },
+];
+const totalWeight = prizes.reduce((s, p) => s + p.weight, 0);
+
+const canvas = document.getElementById('wheel');
+const ctx = canvas.getContext('2d');
+const numSectors = prizes.length;
+const sectorAngle = (2 * Math.PI) / numSectors;
+const radius = canvas.width / 2;
+
+function wrapText(ctx, text, maxWidth) {
+  const words = text.split(' ');
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    const test = line ? line + ' ' + w : w;
+    if (ctx.measureText(test).width > maxWidth && line) {
+      lines.push(line);
+      line = w;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function drawWheel() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  prizes.forEach((prize, i) => {
+    const startAngle = i * sectorAngle;
+    const endAngle = startAngle + sectorAngle;
+
+    ctx.beginPath();
+    ctx.moveTo(radius, radius);
+    ctx.arc(radius, radius, radius, startAngle, endAngle);
+    ctx.closePath();
+    ctx.fillStyle = prize.color;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Текст на секторе
+    ctx.save();
+    ctx.translate(radius, radius);
+    ctx.rotate(startAngle + sectorAngle / 2);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#1a0f38';
+    ctx.font = 'bold 20px Segoe UI, Arial';
+    ctx.fillText(String(i + 1), radius - 130, 8);
+
+    ctx.font = '600 13px Segoe UI, Arial';
+    ctx.textAlign = 'left';
+    const lines = wrapText(ctx, prize.title.replace(/^[^\s]+\s/, ''), 150);
+    lines.forEach((line, li) => {
+      ctx.fillText(line, radius - 190, -12 + li * 15);
+    });
+    ctx.restore();
+  });
+}
+
+drawWheel();
+
+let currentRotation = 0;
+let spinning = false;
+
+document.getElementById('spinBtn').addEventListener('click', () => {
+  if (spinning) return;
+  spinning = true;
+  document.getElementById('spinBtn').disabled = true;
+  document.getElementById('result').classList.remove('show');
+
+  // Случайный приз с учётом весов (шансов)
+  let rnd = Math.random() * totalWeight;
+  let winnerIndex = 0;
+  for (let i = 0; i < prizes.length; i++) {
+    rnd -= prizes[i].weight;
+    if (rnd <= 0) { winnerIndex = i; break; }
+  }
+  const winner = prizes[winnerIndex];
+
+  // Угол, чтобы сектор winnerIndex остановился напротив указателя (сверху, угол = -90deg / 270deg)
+  const sectorCenter = winnerIndex * sectorAngle + sectorAngle / 2;
+  const targetAngleDeg = 270 - (sectorCenter * 180 / Math.PI);
+  const extraSpins = 5 * 360;
+  const finalRotation = currentRotation + extraSpins + ((targetAngleDeg - (currentRotation % 360)) + 360) % 360;
+
+  canvas.style.transform = `rotate(${finalRotation}deg)`;
+  currentRotation = finalRotation;
+
+  setTimeout(() => {
+    spinning = false;
+    document.getElementById('prizeTitle').textContent = winner.title;
+    document.getElementById('prizeCond').textContent = winner.condition;
+    document.getElementById('result').classList.add('show');
+    document.getElementById('spinBtn').style.display = 'none';
+
+    document.getElementById('sendBtn').onclick = () => {
+      if (tg) {
+        tg.sendData(JSON.stringify({ prize_id: winner.id }));
+        tg.close();
+      } else {
+        alert('Открой это через кнопку в Telegram-боте!');
+      }
+    };
+  }, 5600);
+});
+</script>
+</body>
+</html>
